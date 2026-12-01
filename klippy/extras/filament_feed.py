@@ -1209,7 +1209,7 @@ class FilamentFeed:
                             self.reactor.pause(self.reactor.monotonic() + 0.7)
 
                             if retry < 5:
-                                duty = max(1.0, duty + 0.05)
+                                duty = min(1.0, duty + 0.05)
                             else:
                                 period = max(0.12, period + 0.01)
                             self.motor.run_one_cycle(motor_dir, duty, period)
