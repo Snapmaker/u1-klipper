@@ -763,6 +763,9 @@ class FlowCalibrator(object):
                 gcode_max_vol_speed = gcode_parameters['filament_max_vol_speed'][filament_index]
                 gcode_flow_ratio = gcode_parameters['filament_flow_ratio'][filament_index]
                 gcode_temp = gcode_parameters['nozzle_temp'][filament_index]
+                # the file's nozzle temperature stands on its own: keep it even if a speed field below is rejected
+                if extruder.heater.min_extrude_temp <= gcode_temp <= extruder.heater.max_temp:
+                    flow_temp = gcode_temp
                 gcode_print_accel = gcode_parameters['outer_wall_accel']
                 if gcode_parameters['filament_volume_type'][filament_index] == 'high_flow' or \
                         nozzle_volume_type == 'high_flow':
