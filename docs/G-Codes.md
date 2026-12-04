@@ -1006,6 +1006,27 @@ appropriate DRIVE_CURRENT for the sensor. After running this command
 use the SAVE_CONFIG command to store that new setting in the
 printer.cfg config file.
 
+### [purifier]
+
+The following commands control the optional Snapmaker U1 top cover.
+
+#### SET_PURIFIER
+`SET_PURIFIER FAN=<exhaust|inner> [SPEED=<0-1>] [DELAY_OFF=<seconds>]
+[WORK=<seconds>]`: Set fan speed, shutdown delay or accumulated time
+for the inner fan (`WORK`). During a print, including a pause, a speed
+sent outside the print file takes priority for that fan until the job
+ends. Setting cooling, preheat, or heat retention preserves a manual
+inner fan speed. Preheat and heat retention turn off the exhaust fan.
+
+#### SET_PURIFIER_MODE
+`SET_PURIFIER_MODE MODE=<mode> ...`: Set the top cover's circulation
+mode. With a manual speed set in cooling mode (`MODE=1`), the exhaust
+fan runs at its configured maximum when the averaged chamber temperature
+reaches `ALARM_TEMP`. This protection also applies with
+`DYNAMIC_FAN_CONTROL=0`. Once the average drops below `ALARM_TEMP`, the
+fan returns to the manual speed. Sustained overheating can pause the
+print. Use `MODE=0` to turn off the fans at print end.
+
 ### [pwm_cycle_time]
 
 The following command is available when a

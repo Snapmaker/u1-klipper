@@ -96,11 +96,13 @@ class PurifierFan:
     def get_mcu(self):
         return self.mcu_fan.get_mcu()
 
-    def set_speed(self, print_time, value):
+    def get_pwm_value(self, value):
         if value < self.off_below:
-            value = 0.
-        value = max(0., min(self.max_power, value * self.max_power))
+            return 0.
+        return max(0., min(self.max_power, value * self.max_power))
 
+    def set_speed(self, print_time, value):
+        value = self.get_pwm_value(value)
         if value == self.last_fan_value:
             return
 
@@ -277,6 +279,7 @@ class Purifier:
         self.fan_fault_reported = False
         self.critical_temp_reported = False
         self.print_stats = None
+        self.manual_fan_speeds = {}
 
         self.is_print_task_delay_turnoffing_inner = False
         self.is_print_task_delay_turnoffing_exhaust = False
@@ -300,6 +303,8 @@ class Purifier:
         self.printer.register_event_handler("pause_resume:cancel", self._handle_cancel_print_job)
         self.printer.register_event_handler('print_stats:stop', self._handle_stop_print_job)
         self.printer.register_event_handler('print_stats:start', self._handle_start_print_job)
+        self.printer.register_event_handler('print_stats:new_task_start',
+                                            self.manual_fan_speeds.clear)
 
     def _handle_ready(self):
         self.timer_execution_counter = 0
@@ -324,9 +329,11 @@ class Purifier:
         self.last_print_task_purifier_mode = self.purifier_mode
 
     def _handle_stop_print_job(self):
+        self.manual_fan_speeds.clear()
         self._reset_exception_reporting_state()
 
     def _handle_cancel_print_job(self):
+        self.manual_fan_speeds.clear()
         self._reset_exception_reporting_state()
 
     def _reset_exception_reporting_state(self):
@@ -619,10 +626,30 @@ class Purifier:
                                 2)
         self._pause_print()
 
+    def _manual_exhaust_target(self, speed):
+        if (self.critical_chamber_temp > 0.
+            and self.average_temperature is not None
+            and self.average_temperature >= self.critical_chamber_temp):
+            return 1.
+        return speed
+
+    def _apply_manual_exhaust_speed(self, speed):
+        target = self._manual_exhaust_target(speed)
+        if self._exhaust_fan_state == FAN_STATE_TURNING_OFF:
+            if not target:
+                return  # Let a delayed manual shutoff finish below the limit.
+        elif (self._exhaust_fan.get_speed()
+              == self._exhaust_fan.get_pwm_value(target)):
+            return
+        self.set_exhaust_fan_speed(target)
+
     def _handle_cool_chamber_mode(self, eventtime):
         if (self.external_temp_sensor is not None and
             self.average_temperature is not None and
             self._exhaust_fan is not None):
+            manual_speed = self.manual_fan_speeds.get('exhaust')
+            if manual_speed is not None:
+                self._apply_manual_exhaust_speed(manual_speed)
             exhaust_fan_speed = self._exhaust_fan.get_speed()
             target_speed = exhaust_fan_speed
             exhaust_fan_max_power = self._exhaust_fan.get_max_power()
@@ -645,7 +672,8 @@ class Purifier:
                     #   Falling: decrease by 10%, min at threshold
                     # Uses cool_check_last_adjust_temp for direction detection to avoid
                     # 1-second noise: compares current temp to temp at last adjustment
-                    if self.dynamic_fan_control and eventtime > self.dynamic_fan_power_adjust_time:
+                    if (manual_speed is None and self.dynamic_fan_control
+                        and eventtime > self.dynamic_fan_power_adjust_time):
                         self.dynamic_fan_power_adjust_time = eventtime + self.dynamic_fan_power_adjust_interval
                         min_speed = self.exhaust_fan_speed_threshold
                         max_speed = exhaust_fan_max_power
@@ -873,7 +901,31 @@ class Purifier:
 
         return status_dict
 
+    def _set_requested_fan_speed(self, fan, speed, delay, manual):
+        if not manual and fan in self.manual_fan_speeds:
+            return
+        speed = max(0., min(1., speed))
+        remember = (manual and self.print_stats is not None
+                    and self.print_stats.state in ('printing', 'paused'))
+        target = speed
+        if fan == 'exhaust':
+            set_speed = self.set_exhaust_fan_speed
+            turn_off = self.set_exhaust_fan_delay_turn_off
+            if remember and self.purifier_mode == MODE_COOL_CHAMBER:
+                target = self._manual_exhaust_target(speed)
+        else:
+            set_speed = self.set_inner_fan_speed
+            turn_off = self.set_inner_fan_delay_turn_off
+
+        if target or delay is None:
+            set_speed(target)
+        else:
+            turn_off(delay)
+        if remember:
+            self.manual_fan_speeds[fan] = speed
+
     def _handle_control_purifier(self, web_request):
+        need_save = False
         try:
             fan = web_request.get('fan', None)
             speed = web_request.get_int('speed', None)
@@ -881,8 +933,6 @@ class Purifier:
             work = web_request.get_int('work', None)
             skip_delay = web_request.get_int('skip_delay', 1)
             logging.info(f"[purifier] wb, control_purifier: {web_request.get_raw_parameters()}")
-
-            need_save = False
 
             if fan not in VALID_PURIFIER_FAN_TYPE:
                 raise ValueError("[purifier] fan neme error!")
@@ -898,15 +948,6 @@ class Purifier:
                 else:
                     delay = self.config_info['exhaust_delay_time']
 
-                if speed is not None:
-                    if speed > 0:
-                        self.set_exhaust_fan_speed(speed / 100.0)
-                    else:
-                        if skip_delay != 0:
-                            self.set_exhaust_fan_speed(0)
-                        else:
-                            self.set_exhaust_fan_delay_turn_off(delay)
-
             elif fan == 'inner':
                 if delay != None:
                     self.config_info['inner_delay_time'] = delay
@@ -920,17 +961,10 @@ class Purifier:
                     self.config_info['inner_work_time'] = float(work)
                     need_save = True
 
-                if speed is not None:
-                    if speed > 0:
-                        self.set_inner_fan_speed(speed / 100.0)
-                    else:
-                        if skip_delay != 0:
-                            self.set_inner_fan_speed(0)
-                        else:
-                            self.set_inner_fan_delay_turn_off(delay)
-
-            else:
-                pass
+            if speed is not None:
+                self._set_requested_fan_speed(
+                    fan, speed / 100., None if skip_delay else delay,
+                    manual=True)
 
             web_request.send({'state': 'success'})
 
@@ -967,12 +1001,6 @@ class Purifier:
             else:
                 delay = self.config_info['exhaust_delay_time']
 
-            if speed is not None:
-                if speed > 0:
-                    self.set_exhaust_fan_speed(speed)
-                else:
-                    self.set_exhaust_fan_delay_turn_off(delay)
-
         elif fan == 'inner':
             if delay != None:
                 self.config_info['inner_delay_time'] = delay
@@ -986,14 +1014,10 @@ class Purifier:
                 self.config_info['inner_work_time'] = float(work)
                 need_save = True
 
-            if speed is not None:
-                if speed > 0:
-                    self.set_inner_fan_speed(speed)
-                else:
-                    self.set_inner_fan_delay_turn_off(delay)
-
-        else:
-            pass
+        if speed is not None:
+            from_print = self.v_sd is not None and self.v_sd.is_cmd_from_sd()
+            self._set_requested_fan_speed(fan, speed, delay,
+                                          manual=not from_print)
 
         if need_save:
             if not self.printer.update_snapmaker_config_file(self.config_path,
@@ -1054,12 +1078,19 @@ class Purifier:
         alarm_temp = max(alarm_temp, desired_temp+self.desired_critical_min_temp_diff)
         delay_off = gcmd.get_int('DELAY_OFF', None, minval=0)
         dynamic_fan_control = gcmd.get_int('DYNAMIC_FAN_CONTROL', self.dynamic_fan_control_default, minval=0, maxval=1)
-        self._reset_chamber_mode()
+        manual_speed = self.manual_fan_speeds.get('exhaust')
+        keep_manual_speed = (manual_speed is not None
+                             and self.purifier_mode == MODE_COOL_CHAMBER)
+        if not keep_manual_speed or alarm_temp != self.critical_chamber_temp:
+            self._reset_chamber_mode()
         self.desired_chamber_temp = desired_temp
         self.critical_chamber_temp = alarm_temp
         self.dynamic_fan_control = dynamic_fan_control
-        self.set_exhaust_fan_speed(fan_speed)
-        self.set_inner_fan_speed(0)
+        if not keep_manual_speed:
+            target = (fan_speed if manual_speed is None
+                      else self._manual_exhaust_target(manual_speed))
+            self.set_exhaust_fan_speed(target)
+        self._set_chamber_inner_fan_speed(0)
         self.config_info['inner_delay_time'] = 0
         self.exhaust_fan_speed_threshold = fan_speed
         self.purifier_mode = MODE_COOL_CHAMBER
@@ -1074,12 +1105,24 @@ class Purifier:
                         f"  ALARM_TEMP={alarm_temp}\n"
                         f"  DYNAMIC_FAN_CONTROL={dynamic_fan_control}\n"
                         f"  DELAY_OFF={self.config_info.get('exhaust_delay_time', DEFAULT_EXHAUST_FAN_DELAY_TIME)}")
+
+    def _set_chamber_inner_fan_speed(self, fan_speed):
+        manual_speed = self.manual_fan_speeds.get('inner')
+        if manual_speed is None:
+            self.set_inner_fan_speed(fan_speed)
+            return
+        if self.purifier_mode != MODE_IDLE:
+            return
+        if not manual_speed and self._inner_fan_state == FAN_STATE_TURNING_OFF:
+            return  # Keep the pending manual shutoff.
+        self.set_inner_fan_speed(manual_speed)
+
     def _setup_preheat_chamber_mode(self, gcmd):
         desired_temp = gcmd.get_float('DESIRE_TEMP', 0)
         fan_speed = gcmd.get_float('FAN_SPEED', 0.6, minval=0.0)
         delay_off = gcmd.get_int('DELAY_OFF', None, minval=0)
         self._reset_chamber_mode()
-        self.set_inner_fan_speed(fan_speed)
+        self._set_chamber_inner_fan_speed(fan_speed)
         self.set_exhaust_fan_speed(0)
         self.config_info['exhaust_delay_time'] = 0
         self.desired_chamber_temp = desired_temp
@@ -1100,7 +1143,7 @@ class Purifier:
         fan_speed = gcmd.get_float('FAN_SPEED', 0.6, minval=0.0)
         delay_off = gcmd.get_int('DELAY_OFF', None, minval=0)
         self._reset_chamber_mode()
-        self.set_inner_fan_speed(fan_speed)
+        self._set_chamber_inner_fan_speed(fan_speed)
         self.set_exhaust_fan_speed(0)
         self.config_info['exhaust_delay_time'] = 0
         self.desired_chamber_temp = desired_temp

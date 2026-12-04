@@ -364,6 +364,22 @@ and might later produce asynchronous messages such as:
 The "header" field in the initial query response is used to describe
 the fields found in later "data" responses.
 
+### control/purifier
+
+This endpoint controls the optional Snapmaker U1 top cover. Pass `fan`
+as `exhaust` or `inner` and `speed` as an integer percentage. `delay`
+sets the shutdown delay in seconds. Set `skip_delay` to `0` to apply
+that delay when stopping a fan (the default is `1`). The `inner` fan
+also accepts `work` to set its accumulated work time in seconds.
+
+For example:
+`{"id": 123, "method": "control/purifier",
+"params": {"fan": "exhaust", "speed": 25}}`
+
+A speed set through this endpoint has the same print-scoped priority and
+temperature protection as a manual [SET_PURIFIER](G-Codes.md#set_purifier)
+command.
+
 ### pause_resume/cancel
 
 This endpoint is similar to running the "PRINT_CANCEL" G-Code command.
