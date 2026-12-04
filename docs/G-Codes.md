@@ -1015,7 +1015,8 @@ The following commands control the optional Snapmaker U1 top cover.
 [WORK=<seconds>]`: Set fan speed, shutdown delay or accumulated time
 for the inner fan (`WORK`). During a print, including a pause, a speed
 sent outside the print file takes priority for that fan until the job
-ends. The active circulation mode still determines which fan is used.
+ends. Setting cooling, preheat, or heat retention preserves a manual
+inner fan speed. Preheat and heat retention turn off the exhaust fan.
 
 #### SET_PURIFIER_MODE
 `SET_PURIFIER_MODE MODE=<mode> ...`: Set the top cover's circulation

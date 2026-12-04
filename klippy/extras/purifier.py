@@ -1090,7 +1090,7 @@ class Purifier:
             target = (fan_speed if manual_speed is None
                       else self._manual_exhaust_target(manual_speed))
             self.set_exhaust_fan_speed(target)
-        self.set_inner_fan_speed(0)
+        self._set_chamber_inner_fan_speed(0)
         self.config_info['inner_delay_time'] = 0
         self.exhaust_fan_speed_threshold = fan_speed
         self.purifier_mode = MODE_COOL_CHAMBER
@@ -1108,11 +1108,14 @@ class Purifier:
 
     def _set_chamber_inner_fan_speed(self, fan_speed):
         manual_speed = self.manual_fan_speeds.get('inner')
-        if (manual_speed is not None
-            and self.purifier_mode in (MODE_PREHEAT_CHAMBER, MODE_HOT_CHAMBER)):
+        if manual_speed is None:
+            self.set_inner_fan_speed(fan_speed)
             return
-        self.set_inner_fan_speed(fan_speed if manual_speed is None
-                                 else manual_speed)
+        if self.purifier_mode != MODE_IDLE:
+            return
+        if not manual_speed and self._inner_fan_state == FAN_STATE_TURNING_OFF:
+            return  # Keep the pending manual shutoff.
+        self.set_inner_fan_speed(manual_speed)
 
     def _setup_preheat_chamber_mode(self, gcmd):
         desired_temp = gcmd.get_float('DESIRE_TEMP', 0)
