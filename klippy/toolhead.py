@@ -10,6 +10,8 @@ import mcu, chelper, kinematics.extruder
 #   mm/second), _v2 is velocity squared (mm^2/s^2), _t is time (in
 #   seconds), _r is ratio (scalar between 0.0 and 1.0)
 
+Z_JUNCTION_MIN_Z_MOVE = 0.1
+
 # Class to track each move request
 class Move:
     def __init__(self, toolhead, start_pos, end_pos, speed, line=None):
@@ -18,6 +20,10 @@ class Move:
         self.end_pos = tuple(end_pos)
         self.accel = toolhead.max_accel
         self.junction_deviation = toolhead.junction_deviation
+        self.z_junction_dv = toolhead.z_junction_dv
+        self.z_junction_dv_enable = toolhead.z_junction_dv_enable
+        self.z_junction_min_dz = toolhead.z_junction_min_dz
+        self.z_dv2 = None
         self.timing_callbacks = []
         velocity = min(speed, toolhead.max_velocity)
         self.is_kinematic_move = True
@@ -108,6 +114,7 @@ class Move:
         move_centripetal_v2 = .5 * self.move_d * tan_theta_d2 * self.accel
         prev_move_centripetal_v2 = (.5 * prev_move.move_d * tan_theta_d2
                                     * prev_move.accel)
+        
         # Apply limits
         self.max_start_v2 = min(
             R_jd * self.junction_deviation * self.accel,
@@ -115,6 +122,14 @@ class Move:
             move_centripetal_v2, prev_move_centripetal_v2,
             extruder_v2, self.max_cruise_v2, prev_move.max_cruise_v2,
             prev_move.max_start_v2 + prev_move.delta_v2)
+        self.z_dv2 = None
+        if (self.z_junction_dv is not None and self.z_junction_dv_enable
+                and (abs(self.axes_d[2]) > self.z_junction_min_dz
+                     or abs(prev_move.axes_d[2]) > self.z_junction_min_dz)):
+            z_dz = abs(axes_r[2] - prev_axes_r[2])
+            if z_dz > 1e-12:
+                self.z_dv2 = (self.z_junction_dv / z_dz)**2
+                self.max_start_v2 = min(self.max_start_v2, self.z_dv2)
         self.max_smoothed_v2 = min(
             self.max_start_v2
             , prev_move.max_smoothed_v2 + prev_move.smooth_delta_v2)
@@ -263,6 +278,12 @@ class ToolHead:
                                                 below=1., minval=0.)
         self.square_corner_velocity = config.getfloat(
             'square_corner_velocity', 5., minval=0.)
+        self.z_junction_dv = config.getfloat('z_junction_dv', None,
+                                             minval=0.)
+        self.z_junction_dv_enable = config.getboolean(
+            'z_junction_dv_enable', False)
+        self.z_junction_min_dz = config.getfloat(
+            'z_junction_min_dz', Z_JUNCTION_MIN_Z_MOVE, minval=0.)
         self.junction_deviation = self.max_accel_to_decel = 0.
         self._calc_junction_deviation()
         # Input stall detection
@@ -325,6 +346,8 @@ class ToolHead:
                                desc=self.cmd_SET_VELOCITY_LIMIT_help)
         gcode.register_command("SET_MAX_Z_ACCEL", self.cmd_SET_MAX_Z_ACCEL)
         gcode.register_command("SET_MAX_Z_VELOCITY", self.cmd_SET_MAX_Z_VELOCITY)
+        gcode.register_command("SET_Z_JUNCTION_DV", self.cmd_SET_Z_JUNCTION_DV)
+        gcode.register_command("GET_Z_JUNCTION_DV", self.cmd_GET_Z_JUNCTION_DV)
         gcode.register_command('M204', self.cmd_M204)
         self.printer.register_event_handler("klippy:ready",
                                             self._handle_ready)
@@ -691,6 +714,17 @@ class ToolHead:
         self.junction_deviation = scv2 * (math.sqrt(2.) - 1.) / self.max_accel
         self.max_accel_to_decel = self.max_accel * (1. - self.min_cruise_ratio)
 
+    def check_homed(self):
+        curtime = self.reactor.monotonic()
+        homed_axes_list = self.kin.get_status(curtime)['homed_axes']
+        return ('x' in homed_axes_list and 'y' in homed_axes_list
+                and 'z' in homed_axes_list)
+
+    def check_xy_homed(self):
+        curtime = self.reactor.monotonic()
+        homed_axes_list = self.kin.get_status(curtime)['homed_axes']
+        return ('x' in homed_axes_list and 'y' in homed_axes_list)
+
     def cmd_SWITCH_OF_EXTENDED_EXTRUDER(self, gcmd):
         index = gcmd.get_int('INDEX')
         if index < self.max_physical_extruder_num or index >= self.max_logical_extruder_num:
@@ -754,6 +788,30 @@ class ToolHead:
         if (max_velocity is None and max_accel is None
             and square_corner_velocity is None and min_cruise_ratio is None):
             gcmd.respond_info(msg, log=False)
+    def cmd_SET_Z_JUNCTION_DV(self, gcmd):
+        z_junction_dv = gcmd.get_float('DV', None, minval=0.)
+        enable = gcmd.get_int('ENABLE', None, minval=0, maxval=1)
+        min_dz = gcmd.get_float('MIN_DZ', None, minval=0.)
+        if enable == 1 and z_junction_dv is None \
+                and self.z_junction_dv is None:
+            raise gcmd.error(
+                "SET_Z_JUNCTION_DV: ENABLE=1 requires DV to be set")
+        if z_junction_dv is None and enable is None and min_dz is None:
+            raise gcmd.error(
+                "SET_Z_JUNCTION_DV: must specify DV, ENABLE and/or MIN_DZ")
+        if z_junction_dv is not None:
+            self.z_junction_dv = z_junction_dv
+        if enable is not None:
+            self.z_junction_dv_enable = bool(enable)
+        if min_dz is not None:
+            self.z_junction_min_dz = min_dz
+        gcmd.respond_info(self._z_junction_state())
+    def cmd_GET_Z_JUNCTION_DV(self, gcmd):
+        gcmd.respond_info(self._z_junction_state())
+    def _z_junction_state(self):
+        return ("z_junction_dv: %s (enable: %s, min_dz: %.3f)"
+                % (self.z_junction_dv, self.z_junction_dv_enable,
+                   self.z_junction_min_dz))
     def cmd_SET_MAX_Z_ACCEL(self, gcmd):
         if self.kin is not None:
             accel = gcmd.get_float('A', self.kin.max_z_accel)

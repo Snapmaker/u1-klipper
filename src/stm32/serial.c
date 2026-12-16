@@ -7,9 +7,13 @@
 #include "autoconf.h" // CONFIG_SERIAL_BAUD
 #include "board/armcm_boot.h" // armcm_enable_irq
 #include "board/serial_irq.h" // serial_rx_byte
+#include "board/irq.h" // irq_save
 #include "command.h" // DECL_CONSTANT_STR
 #include "internal.h" // enable_pclock
 #include "sched.h" // DECL_INIT
+#if CONFIG_PHASE_COMP
+#include "board/phase_stepping/calibration_timer_ext.h" // timer_register_phase_cal_irq
+#endif
 
 // Select the configured serial port
 #if CONFIG_STM32_SERIAL_USART1
@@ -56,24 +60,51 @@
   #define USARTx_IRQn UART5_IRQn
 #endif
 
+#if CONFIG_AT32_SERIAL_RX_DMA
+#define CR1_FLAGS (USART_CR1_UE | USART_CR1_RE | USART_CR1_TE   \
+                   | USART_CR1_RXNEIE | USART_CR1_IDLEIE)
+#else
 #define CR1_FLAGS (USART_CR1_UE | USART_CR1_RE | USART_CR1_TE   \
                    | USART_CR1_RXNEIE)
+#endif
 
 void
 USARTx_IRQHandler(void)
 {
     uint32_t sr = USARTx->SR;
+#if CONFIG_AT32_SERIAL_RX_DMA
+    if (sr & (USART_SR_ORE | USART_SR_FE | USART_SR_NE))
+        at32_serial_rx_dma_error();
+    else {
+        if (sr & USART_SR_IDLE) {
+            if ((USARTx->CR1 & USART_CR1_IDLEIE)
+                || at32_serial_rx_dma_pending()) {
+                USARTx->CR1 &= ~USART_CR1_IDLEIE;
+                sched_wake_tasks();
+            }
+        } else if (!(USARTx->CR1 & USART_CR1_IDLEIE)) {
+            USARTx->CR1 |= USART_CR1_IDLEIE;
+        }
+        if (sr & USART_SR_RXNE)
+            sched_wake_tasks();
+    }
+#else
     if (sr & (USART_SR_RXNE | USART_SR_ORE)) {
         // The ORE flag is automatically cleared by reading SR, followed
         // by reading DR.
         serial_rx_byte(USARTx->DR);
     }
+#endif
     if (sr & USART_SR_TXE && USARTx->CR1 & USART_CR1_TXEIE) {
         uint8_t data;
         int ret = serial_get_tx_byte(&data);
-        if (ret)
+        if (ret) {
+#if CONFIG_AT32_SERIAL_RX_DMA
+            USARTx->CR1 &= ~USART_CR1_TXEIE;
+#else
             USARTx->CR1 = CR1_FLAGS;
-        else
+#endif
+        } else
             USARTx->DR = data;
     }
 }
@@ -81,7 +112,13 @@ USARTx_IRQHandler(void)
 void
 serial_enable_tx_irq(void)
 {
+#if CONFIG_AT32_SERIAL_RX_DMA
+    irqstatus_t flag = irq_save();
+    USARTx->CR1 |= USART_CR1_TXEIE;
+    irq_restore(flag);
+#else
     USARTx->CR1 = CR1_FLAGS | USART_CR1_TXEIE;
+#endif
 }
 
 void
@@ -93,8 +130,14 @@ serial_init(void)
     uint32_t div = DIV_ROUND_CLOSEST(pclk, CONFIG_SERIAL_BAUD);
     USARTx->BRR = (((div / 16) << USART_BRR_DIV_Mantissa_Pos)
                    | ((div % 16) << USART_BRR_DIV_Fraction_Pos));
+#if CONFIG_AT32_SERIAL_RX_DMA
+    at32_serial_rx_dma_init();
+#endif
     USARTx->CR1 = CR1_FLAGS;
     armcm_enable_irq(USARTx_IRQHandler, USARTx_IRQn, 0);
+#if CONFIG_PHASE_COMP && CONFIG_MACH_AT32F403A
+    timer_register_phase_cal_irq(USARTx_IRQn);
+#endif
 
     gpio_peripheral(GPIO_Rx, GPIO_FUNCTION(7), 1);
     gpio_peripheral(GPIO_Tx, GPIO_FUNCTION(7), 0);

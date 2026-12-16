@@ -44,6 +44,23 @@ serial_get_tx_byte(uint8_t *pdata)
     return 0;
 }
 
+#if CONFIG_AT32_SERIAL_RX_DMA
+static uint8_t receive_error;
+
+void
+serial_rx_error(void)
+{
+    writeb(&receive_error, 1);
+    sched_wake_tasks();
+}
+
+uint_fast8_t
+serial_rx_room(void)
+{
+    return sizeof(receive_buf) - readb(&receive_pos);
+}
+#endif
+
 // Remove from the receive buffer the given number of bytes
 static void
 console_pop_input(uint_fast8_t len)
@@ -74,6 +91,16 @@ console_pop_input(uint_fast8_t len)
 void
 console_task(void)
 {
+#if CONFIG_AT32_SERIAL_RX_DMA
+    if (readb(&receive_error)) {
+        irqstatus_t flag = irq_save();
+        receive_pos = 0;
+        writeb(&receive_error, 0);
+        irq_restore(flag);
+        command_send_ack();
+        return;
+    }
+#endif
     uint_fast8_t rpos = readb(&receive_pos), pop_count;
     int_fast8_t ret = command_find_block(receive_buf, rpos, &pop_count);
     if (ret > 0)

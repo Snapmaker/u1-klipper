@@ -505,6 +505,13 @@ choice
         select USBCANBUS
         select SERIAL
 endchoice
+
+config AT32_SERIAL_RX_DMA
+    bool "Serial receive DMA"
+    depends on MACH_AT32F403A
+    depends on STM32_SERIAL_AT_USART5_PB8_PB9 || STM32_USBCANBUS_PA11_PA12_AND_SERIAL_USART5_PB8_PB9
+    default n
+
 choice
     prompt "CAN bus interface" if USBCANBUS
     config STM32_CMENU_CANBUS_PB8_PB9

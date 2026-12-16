@@ -36,7 +36,7 @@ FILAMENT_FLOW_K_MAX_UNKNOWN_06                  = 0.070
 FILAMENT_FLOW_K_MAX_UNKNOWN_08                  = 0.050
 
 FILAMENT_IS_SOFT_UNKNOWN                        = False
-FILAMENT_PARAMETER_VERSION                      = '1.0.4'
+FILAMENT_PARAMETER_VERSION                      = '1.0.5'
 
 FORBIDDEN_FILAMENT_TYPES_02 = {
     'PLA-CF': ['*'],
@@ -117,6 +117,12 @@ FILAMENT_PARA_CFG_STANDARD_02_DEFAULT = {
     'Snapmaker_PLA_Rainbow_flow_k_min': 0.01,
     'Snapmaker_PLA_Rainbow_flow_k_max': 0.25,
     'Snapmaker_PLA_Rainbow_vol_speed': 2,
+
+    'Snapmaker_PLA_Gradient_print_temp': 225,
+    'Snapmaker_PLA_Gradient_flow_k': 0.18,
+    'Snapmaker_PLA_Gradient_flow_k_min': 0.01,
+    'Snapmaker_PLA_Gradient_flow_k_max': 0.25,
+    'Snapmaker_PLA_Gradient_vol_speed': 2,
 
     'Snapmaker_PLA_Support_print_temp': 240,
     'Snapmaker_PLA_Support_flow_k': 0.2,
@@ -292,7 +298,7 @@ FILAMENT_PARA_CFG_STANDARD_04_DEFAULT = {
     'Snapmaker_PLA_Rainbow_vol_speed': 20,
 
     'Snapmaker_PLA_Marble_print_temp': 220,
-    'Snapmaker_PLA_Marble_flow_k': 0.016,
+    'Snapmaker_PLA_Marble_flow_k': 0.022,
     'Snapmaker_PLA_Marble_flow_k_min': 0.005,
     'Snapmaker_PLA_Marble_flow_k_max': 0.040,
     'Snapmaker_PLA_Marble_vol_speed': 20,
@@ -314,6 +320,12 @@ FILAMENT_PARA_CFG_STANDARD_04_DEFAULT = {
     'Snapmaker_PLA_Aero_flow_k_min': 0.005,
     'Snapmaker_PLA_Aero_flow_k_max': 0.030,
     'Snapmaker_PLA_Aero_vol_speed': 6,
+
+    'Snapmaker_PLA_Gradient_print_temp': 230,
+    'Snapmaker_PLA_Gradient_flow_k': 0.022,
+    'Snapmaker_PLA_Gradient_flow_k_min': 0.005,
+    'Snapmaker_PLA_Gradient_flow_k_max': 0.040,
+    'Snapmaker_PLA_Gradient_vol_speed': 18,
 
     'Snapmaker_PLA_Support_print_temp': 210,
     'Snapmaker_PLA_Support_flow_k': 0.03,
@@ -694,6 +706,12 @@ FILAMENT_PARA_CFG_STANDARD_06_DEFAULT = {
     'Snapmaker_PLA_Aero_flow_k_max': 0.030,
     'Snapmaker_PLA_Aero_vol_speed': 6,
 
+    'Snapmaker_PLA_Gradient_print_temp': 230,
+    'Snapmaker_PLA_Gradient_flow_k': 0.02,
+    'Snapmaker_PLA_Gradient_flow_k_min': 0.005,
+    'Snapmaker_PLA_Gradient_flow_k_max': 0.040,
+    'Snapmaker_PLA_Gradient_vol_speed': 20,
+
     'Snapmaker_PLA_Support_print_temp': 210,
     'Snapmaker_PLA_Support_flow_k': 0.02,
     'Snapmaker_PLA_Support_flow_k_min': 0.01,
@@ -1071,6 +1089,12 @@ FILAMENT_PARA_CFG_STANDARD_08_DEFAULT = {
     'Snapmaker_PLA_Aero_flow_k_max': 0.030,
     'Snapmaker_PLA_Aero_vol_speed': 6,
 
+    'Snapmaker_PLA_Gradient_print_temp': 225,
+    'Snapmaker_PLA_Gradient_flow_k': 0.008,
+    'Snapmaker_PLA_Gradient_flow_k_min': 0.002,
+    'Snapmaker_PLA_Gradient_flow_k_max': 0.040,
+    'Snapmaker_PLA_Gradient_vol_speed': 21,
+
     'Snapmaker_PLA_Support_print_temp': 210,
     'Snapmaker_PLA_Support_flow_k': 0.015,
     'Snapmaker_PLA_Support_flow_k_min': 0.01,
@@ -1423,6 +1447,18 @@ FILAMENT_PARA_CFG_HIGH_FLOW_04_DEFAULT = {
     'Snapmaker_PLA_Glow_flow_k_min': 0.005,
     'Snapmaker_PLA_Glow_flow_k_max': 0.035,
     'Snapmaker_PLA_Glow_vol_speed': 18,
+
+    'Snapmaker_PLA_Aero_print_temp': 245,
+    'Snapmaker_PLA_Aero_flow_k': 0.01,
+    'Snapmaker_PLA_Aero_flow_k_min': 0.005,
+    'Snapmaker_PLA_Aero_flow_k_max': 0.030,
+    'Snapmaker_PLA_Aero_vol_speed': 6,
+
+    'Snapmaker_PLA_Gradient_print_temp': 230,
+    'Snapmaker_PLA_Gradient_flow_k': 0.023,
+    'Snapmaker_PLA_Gradient_flow_k_min': 0.005,
+    'Snapmaker_PLA_Gradient_flow_k_max': 0.040,
+    'Snapmaker_PLA_Gradient_vol_speed': 22,
 
     'Snapmaker_PLA_Support_print_temp': 210,
     'Snapmaker_PLA_Support_flow_k': 0.03,

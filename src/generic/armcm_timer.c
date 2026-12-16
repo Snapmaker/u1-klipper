@@ -11,6 +11,9 @@
 #include "board/misc.h" // timer_from_us
 #include "command.h" // shutdown
 #include "sched.h" // sched_timer_dispatch
+#if CONFIG_PHASE_COMP
+#include "board/phase_stepping/calibration_timer_ext.h" // timer_phase_calibration_active
+#endif
 
 DECL_CONSTANT("CLOCK_FREQ", CONFIG_CLOCK_FREQ);
 
@@ -138,6 +141,12 @@ timer_dispatch_many(void)
             // Check if there are too many repeat timers
             if (diff < (int32_t)(-timer_from_us(1000)))
                 try_shutdown("Rescheduled timer in the past");
+#if CONFIG_PHASE_COMP
+            if (timer_phase_calibration_active()) {
+                timer_repeat_until = now + TIMER_REPEAT_TICKS;
+                return diff <= 0 ? 1 : (uint32_t)diff;
+            }
+#endif
             if (sched_tasks_busy()) {
                 timer_repeat_until = now + TIMER_REPEAT_TICKS;
                 return TIMER_DEFER_REPEAT_TICKS;

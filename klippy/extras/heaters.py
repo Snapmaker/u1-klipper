@@ -39,7 +39,7 @@ class Heater:
             minval=self.min_temp, maxval=self.max_temp)
         is_fileoutput = (self.printer.get_start_args().get('debugoutput')
                          is not None)
-        self.can_extrude = self.min_extrude_temp <= 0. or is_fileoutput
+        self._can_extrude = self.min_extrude_temp <= 0. or is_fileoutput
         self.max_power = config.getfloat('max_power', 1., above=0., maxval=1.)
         self.smooth_time = config.getfloat('smooth_time', 1., above=0.)
         self.pwm_min_set_diff = config.getfloat('pwm_min_set_diff', 0.05, above=0.)
@@ -81,6 +81,9 @@ class Heater:
         gcode.register_mux_command("SET_PID_PROFILE", "HEATER",
                                    short_name, self.cmd_SET_PID_PROFILE,
                                    desc=self.cmd_SET_PID_PROFILE_help)
+        self.machine_state_manager = None
+        self.printer.register_event_handler("klippy:ready",
+                                            self._handle_ready)
         self.printer.register_event_handler("klippy:shutdown",
                                             self._handle_shutdown)
     def set_pwm(self, read_time, value):
@@ -109,13 +112,21 @@ class Heater:
             temp_diff = temp - self.smoothed_temp
             adj_time = min(time_diff * self.inv_smooth_time, 1.)
             self.smoothed_temp += temp_diff * adj_time
-            self.can_extrude = (self.smoothed_temp >= self.min_extrude_temp)
+            self._can_extrude = (self.smoothed_temp >= self.min_extrude_temp)
         #logging.debug("temp: %.3f %f = %f", read_time, temp)
     def _handle_shutdown(self):
         self.is_shutdown = True
+    def _handle_ready(self):
+        self.machine_state_manager = self.printer.lookup_object(
+            'machine_state_manager', None)
     # External commands
     def get_name(self):
         return self.name
+    @property
+    def can_extrude(self):
+        msm = self.machine_state_manager
+        return self._can_extrude or (
+            msm is not None and msm.is_maintenance_active())
     def get_pwm_delay(self):
         return self.pwm_delay
     def get_max_power(self):

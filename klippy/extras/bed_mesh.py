@@ -3,7 +3,7 @@
 # Copyright (C) 2018-2019 Eric Callahan <arksine.code@gmail.com>
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-import logging, math, json, collections, os, queuefile
+import logging, math, json, collections, os, queuefile, sys
 from . import probe, probe_inductance_coil
 
 PROFILE_VERSION = 1
@@ -725,12 +725,29 @@ class BedMeshCalibrate:
         self._profile_name = gcmd.get('PROFILE', "default")
         if not self._profile_name.strip():
             raise gcmd.error("Value for parameter 'PROFILE' must be specified")
-        self.bedmesh.set_mesh(None)
+        phase = self.printer.lookup_object('phase_stepping', None)
+        manual = (gcmd.get('METHOD', 'automatic').lower() == 'manual'
+                  or self.printer.lookup_object('probe', None) is None)
+        suspended = False
         try:
-            self.update_config(gcmd)
-        except BedMeshError as e:
-            raise gcmd.error(str(e))
-        self.probe_mgr.start_probe(gcmd)
+            if phase is not None and not manual:
+                phase.suspend('bed_mesh')
+                suspended = True
+            self.bedmesh.set_mesh(None)
+            try:
+                self.update_config(gcmd)
+            except BedMeshError as e:
+                raise gcmd.error(str(e))
+            self.probe_mgr.start_probe(gcmd)
+        finally:
+            if suspended:
+                pending_error = sys.exc_info()[0] is not None
+                try:
+                    phase.resume('bed_mesh')
+                except Exception:
+                    if not pending_error:
+                        raise
+                    logging.exception("bed_mesh: phase stepping restore failed")
     def probe_finalize(self, offsets, positions):
         z_offset = offsets[2]
         positions = [[round(p[0], 2), round(p[1], 2), p[2]]

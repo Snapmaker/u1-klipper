@@ -24,6 +24,10 @@
 #include "stm32l4xx.h"
 #endif
 
+void at32_serial_rx_dma_init(void);
+void at32_serial_rx_dma_error(void);
+int at32_serial_rx_dma_pending(void);
+
 // gpio.c
 extern GPIO_TypeDef * const digital_regs[];
 #define GPIO(PORT, NUM) (((PORT)-'A') * 16 + (NUM))

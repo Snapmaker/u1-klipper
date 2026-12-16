@@ -7,6 +7,10 @@
 #include "board/internal.h" // __CORTEX_M
 #include "irq.h" // irqstatus_t
 #include "sched.h" // DECL_SHUTDOWN
+#include "autoconf.h" // CONFIG_MACH_AT32F403A
+#if CONFIG_PHASE_COMP
+#include "board/phase_stepping/calibration_timer_ext.h" // timer_phase_calibration_active
+#endif
 
 void
 irq_disable(void)
@@ -38,6 +42,12 @@ irq_restore(irqstatus_t flag)
 void
 irq_wait(void)
 {
+#if CONFIG_PHASE_COMP && CONFIG_MACH_AT32F403A
+    if (timer_phase_calibration_active()) {
+        asm volatile("cpsie i\n    nop\n    cpsid i\n" ::: "memory");
+        return;
+    }
+#endif
     if (__CORTEX_M >= 7)
         // Cortex-m7 may disable cpu counter on wfi, so use nop
         asm volatile("cpsie i\n    nop\n    cpsid i\n" ::: "memory");

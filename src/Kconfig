@@ -202,3 +202,8 @@ config INLINE_STEPPER_HACK
     bool
     depends on HAVE_GPIO
     default y
+
+config PHASE_COMP
+    bool "Per-edge phase compensation"
+    depends on MACH_AT32F403A
+    default y
