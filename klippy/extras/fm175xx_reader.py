@@ -145,6 +145,21 @@ FM175XX_SELF_TEST_STAGE_STOP            = 2
 
 FM175XX_MIN_TIME                        = 0.200
 
+FM175XX_RF_POWER_LEVEL_MAP = {
+    # level:    (gsn value, gsp value)
+    "max":      (0xF0, 0x3F),       # 100%
+    "high":     (0xB0, 0x2F),       # ~75%
+    "medium":   (0x80, 0x20),       # ~50%
+    "low":      (0x40, 0x10),       # ~25%
+}
+FM175XX_RF_RX_GAIN_LEVELS               = list(range(8))
+FM175XX_RF_RX_GAIN_DEFAULT              = 6
+FM175XX_RF_RX_MIN_LEVELS                = list(range(16))
+FM175XX_RF_RX_MIN_LEVEL_DEFAULT         = 8
+
+FM175XX_COLL_LEVEL                      = 4
+
+
 # Picc meta data
 class Fm175xxPiccMetaData:
     def __init__(self) -> None:
@@ -207,6 +222,51 @@ class FM175XXReader:
         self.extra_ch_1 = config.getint('extra_ch_1')
         self.extra_ch_2 = config.getint('extra_ch_2')
 
+        # rf power level
+        self._current_channel_rf_power = "max"
+        self.soc_ch_1_rf_power_level = config.getchoice(
+            'soc_ch_1_rf_power', list(FM175XX_RF_POWER_LEVEL_MAP),
+            default="max")
+        self.soc_ch_2_rf_power_level = config.getchoice(
+            'soc_ch_2_rf_power', list(FM175XX_RF_POWER_LEVEL_MAP),
+            default="max")
+        self.extra_ch_1_rf_power_level = config.getchoice(
+            'extra_ch_1_rf_power', list(FM175XX_RF_POWER_LEVEL_MAP),
+            default="max")
+        self.extra_ch_2_rf_power_level = config.getchoice(
+            'extra_ch_2_rf_power', list(FM175XX_RF_POWER_LEVEL_MAP),
+            default="max")
+
+        # rf receive gain level (code 0~7)
+        self._current_channel_rf_rx_gain = FM175XX_RF_RX_GAIN_DEFAULT
+        self.soc_ch_1_rf_rx_gain = config.getchoice(
+            'soc_ch_1_rf_rx_gain', FM175XX_RF_RX_GAIN_LEVELS,
+            default=FM175XX_RF_RX_GAIN_DEFAULT)
+        self.soc_ch_2_rf_rx_gain = config.getchoice(
+            'soc_ch_2_rf_rx_gain', FM175XX_RF_RX_GAIN_LEVELS,
+            default=FM175XX_RF_RX_GAIN_DEFAULT)
+        self.extra_ch_1_rf_rx_gain = config.getchoice(
+            'extra_ch_1_rf_rx_gain', FM175XX_RF_RX_GAIN_LEVELS,
+            default=FM175XX_RF_RX_GAIN_DEFAULT)
+        self.extra_ch_2_rf_rx_gain = config.getchoice(
+            'extra_ch_2_rf_rx_gain', FM175XX_RF_RX_GAIN_LEVELS,
+            default=FM175XX_RF_RX_GAIN_DEFAULT)
+
+        # rf receive threshold (0x18)
+        self._current_channel_rf_rx_min_level = FM175XX_RF_RX_MIN_LEVEL_DEFAULT
+        self.soc_ch_1_rf_rx_min_level = config.getchoice(
+            'soc_ch_1_rf_rx_min_level', FM175XX_RF_RX_MIN_LEVELS,
+            default=FM175XX_RF_RX_MIN_LEVEL_DEFAULT)
+        self.soc_ch_2_rf_rx_min_level = config.getchoice(
+            'soc_ch_2_rf_rx_min_level', FM175XX_RF_RX_MIN_LEVELS,
+            default=FM175XX_RF_RX_MIN_LEVEL_DEFAULT)
+        self.extra_ch_1_rf_rx_min_level = config.getchoice(
+            'extra_ch_1_rf_rx_min_level', FM175XX_RF_RX_MIN_LEVELS,
+            default=FM175XX_RF_RX_MIN_LEVEL_DEFAULT)
+        self.extra_ch_2_rf_rx_min_level = config.getchoice(
+            'extra_ch_2_rf_rx_min_level', FM175XX_RF_RX_MIN_LEVELS,
+            default=FM175XX_RF_RX_MIN_LEVEL_DEFAULT)
+
         self._hkdf_key_a = None
         self._hkdf_key_b = None
 
@@ -243,6 +303,7 @@ class FM175XXReader:
         self.__printer.register_event_handler("klippy:shutdown", self.__shutdown)
         self.__printer.register_event_handler("gcode:request_restart", self.__shutdown)
         self.__printer.register_event_handler('klippy:connect_error', self.__shutdown)
+        self.__printer.register_event_handler('klippy:disconnect', self.__shutdown)
 
     def __ready(self):
         # Threading
@@ -293,12 +354,32 @@ class FM175XXReader:
         time.sleep(0.200)
 
     def __select_channel(self, channel):
-        if (channel == self.extra_ch_1 or channel == self.soc_ch_2):
+        if channel == self.extra_ch_1:
             self.__rf_1_pin.set_value(1)
             self.__rf_2_pin.set_value(0)
-        else:
+            self._current_channel_rf_power = self.extra_ch_1_rf_power_level
+            self._current_channel_rf_rx_gain = self.extra_ch_1_rf_rx_gain
+            self._current_channel_rf_rx_min_level = self.extra_ch_1_rf_rx_min_level
+        elif channel == self.extra_ch_2:
             self.__rf_1_pin.set_value(0)
             self.__rf_2_pin.set_value(1)
+            self._current_channel_rf_power = self.extra_ch_2_rf_power_level
+            self._current_channel_rf_rx_gain = self.extra_ch_2_rf_rx_gain
+            self._current_channel_rf_rx_min_level = self.extra_ch_2_rf_rx_min_level
+        elif channel == self.soc_ch_1:
+            self.__rf_1_pin.set_value(0)
+            self.__rf_2_pin.set_value(1)
+            self._current_channel_rf_power = self.soc_ch_1_rf_power_level
+            self._current_channel_rf_rx_gain = self.soc_ch_1_rf_rx_gain
+            self._current_channel_rf_rx_min_level = self.soc_ch_1_rf_rx_min_level
+        # channel == self.soc_ch_2
+        else:
+            self.__rf_1_pin.set_value(1)
+            self.__rf_2_pin.set_value(0)
+            self._current_channel_rf_power = self.soc_ch_2_rf_power_level
+            self._current_channel_rf_rx_gain = self.soc_ch_2_rf_rx_gain
+            self._current_channel_rf_rx_min_level = self.soc_ch_2_rf_rx_min_level
+
         time.sleep(0.100)
 
     # read register
@@ -513,17 +594,20 @@ class FM175XXReader:
 
     # Reader-A: init
     def __reader_a_init(self) -> None:
+        gsn_value, gsp_value = FM175XX_RF_POWER_LEVEL_MAP.get(self._current_channel_rf_power, (0xF0, 0x3F))
+
         self.__register_write(FM175XX_TX_MODE_REG, 0x00)
         self.__register_write(FM175XX_RX_MODE_REG, 0x08)
         self.__register_modify(FM175XX_TX_AUTO_REG, 0x40, FM175XX_SET)
         self.__register_write(FM175XX_MODE_WIDTH_REG, 0x26)
         self.__register_write(FM175XX_CONTROL_REG, 0x10)
-        self.__register_write(FM175XX_GSN_ON_REG, 0xF0)
-        self.__register_write(FM175XX_CW_GSP_REG, 0x3F)
-        self.__register_write(FM175XX_RF_CFG_REG, 0x60)
-        self.__register_write(FM175XX_RX_THRESHOLD_REG, 0x84)
+        self.__register_write(FM175XX_GSN_ON_REG, gsn_value)
+        self.__register_write(FM175XX_CW_GSP_REG, gsp_value)
+        self.__register_write(FM175XX_RF_CFG_REG,
+                              (self._current_channel_rf_rx_gain & 0x07) << 4)
         self.__register_modify(FM175XX_STATUS_2_REG, 0x08, FM175XX_RESET)
-
+        self.__register_write(FM175XX_RX_THRESHOLD_REG,
+                              ((self._current_channel_rf_rx_min_level & 0x0F) << 4) | FM175XX_COLL_LEVEL)
     # Reader-A: wake up picc(s)
     def __reader_a_wakeup(self) -> int:
         ret = FM175XX_ERR
@@ -905,7 +989,12 @@ class FM175XXReader:
                 self.__select_fm175xx_obj(ch)
                 self.__select_channel(ch)
 
-                logging.info("channel[%d]: start to read card info", ch)
+                logging.info("channel[%d]: start to read card info"
+                             " (rf power: %s, rx gain: code %d,"
+                             " rx min level: %d)", ch,
+                             self._current_channel_rf_power,
+                             self._current_channel_rf_rx_gain,
+                             self._current_channel_rf_rx_min_level)
 
                 for retry_1 in range(retry_times_1):
                     if self.__stop_event.is_set():
@@ -948,8 +1037,8 @@ class FM175XXReader:
                             self._hkdf_key_b = self._hkdf_create_key(ikm,
                                                     FM175XX_M1_CARD_HKDF_SALT_KEY_B,
                                                     'b')
-                        except:
-                            logging.error("nfc hkdf error!")
+                        except Exception:
+                            logging.exception("NFC HKDF failed on channel %d", ch)
                             break
 
                         # read all info
@@ -1050,7 +1139,7 @@ class FM175XXReader:
         self.__card_info_clear_flag |= (1 << channel)
 
     def self_test(self, channel, times):
-        if (channel < 0 or channel > FM175XX_CHANNEL_NUMS):
+        if (channel < 0 or channel >= FM175XX_CHANNEL_NUMS):
             logging.error("invalid channel[%d]", channel)
             return
 

@@ -81,8 +81,8 @@ class HomingXYZOverride:
 
                     # Stop waiting before homing
                     if hi.homing_before_delay:
-                        self.toolhead.dwell(hi.homing_before_delay)
-                        self.toolhead.wait_moves()
+                        toolhead.dwell(hi.homing_before_delay)
+                        toolhead.wait_moves()
 
                     endstops = rail.get_endstops()
                     hmove = homing.HomingMove(self.printer, endstops)
@@ -154,11 +154,11 @@ class HomingXYZOverride:
             pass
         elif activate_status[0][1] == 0 or activate_status[0][1] == 1 or retry_extruder_id is not None:
             # The extruder status does not match the actual state, need to retrieve the extruder status once
-            gcmd = self.gcode.create_gcode_command("", "", {"A": 0})
+            switch_gcmd = self.gcode.create_gcode_command("", "", {"A": 0})
             extruder = self.printer.lookup_object(activate_status[0][0], None)
             if extruder is not None:
                 cur_extruder = extruder
-            cur_extruder.cmd_SWITCH_EXTRUDER_ADVANCED(gcmd)
+            cur_extruder.cmd_SWITCH_EXTRUDER_ADVANCED(switch_gcmd)
         else:
             cur_extruder = toolhead.get_extruder()
             result = cur_extruder.analyze_switch_extruder_error(activate_status)
@@ -379,16 +379,35 @@ class HomingXYZOverride:
             pass
 
     def cmd_G28(self, gcmd):
+        is_outer_g28 = not self.is_homing
+        phase = None
         action = gcmd.get("ACTION", None)
-        if action is not None:
-            self.gcode.run_script_from_command("SET_ACTION_CODE ACTION={}".format(action))
         try:
-            self.is_homing = True
-            self.cmd_G28_BASE(gcmd)
-        finally:
-            self.is_homing = False
+            if is_outer_g28:
+                self.is_homing = True
+                phase = self.printer.lookup_object('phase_stepping', None)
+                if phase is not None:
+                    phase.notify_g28_begin()
+            try:
+                if action is not None:
+                    self.gcode.run_script_from_command(
+                        "SET_ACTION_CODE ACTION={}".format(action))
+                self.cmd_G28_BASE(gcmd)
+            except Exception:
+                if action is not None:
+                    try:
+                        self.gcode.run_script_from_command(
+                            "SET_ACTION_CODE ACTION=IDLE")
+                    except Exception:
+                        logging.exception("Unable to reset homing action")
+                raise
             if action is not None:
                 self.gcode.run_script_from_command("SET_ACTION_CODE ACTION=IDLE")
+            if phase is not None:
+                phase.notify_g28_end()
+        finally:
+            if is_outer_g28:
+                self.is_homing = False
 
     def cmd_G28_BASE(self, gcmd):
         if self.in_script:

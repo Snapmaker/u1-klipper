@@ -355,14 +355,17 @@ class Purifier:
 
             if self.power_det_debounce_count == self.power_det_debounce_threshold:
                 self._power_detected = _power_detected
+                self.power_det_debounce_count = 0
                 if not _power_detected:
                     self.set_exhaust_fan_delay_turn_off(0)
                     self.set_inner_fan_delay_turn_off(0)
                     self._reset_chamber_mode()
                     self.purifier_mode = MODE_IDLE
-                    logging.info("[purifier] purifier offline!!!")
+                    logging.info(f"[purifier] purifier offline!!! detect value: " +
+                                 f"{self._power_det_value}, threshold: {self._power_det_threshold}")
                 else:
-                    logging.info("[purifier] purifier online!!!")
+                    logging.info(f"[purifier] purifier online!!! detect value: " +
+                                 f"{self._power_det_value}, threshold: {self._power_det_threshold}")
         else:
             self.power_det_debounce_count = 0
 

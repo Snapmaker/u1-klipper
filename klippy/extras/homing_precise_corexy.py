@@ -72,6 +72,24 @@ class HomingPreciseCorexy:
                 self.x_tmc_module = module_x
             if module_y is not None:
                 self.y_tmc_module = module_y
+        if self.x_tmc_module is not None and self.y_tmc_module is not None:
+            logging.info("homing_precise_corexy: using TMC drivers for "
+                         "stepper_x/stepper_y phase query")
+            return
+        # v2motor branch: no TMC driver, fall back to the mclib module which
+        # exposes the same query_phase()/get_phase_offset() interface.
+        if self.x_tmc_module is None:
+            self.x_tmc_module = self.printer.lookup_object(
+                'mclib stepper_x', None)
+            logging.warning("homing_precise_corexy: TMC not found on stepper_x, "
+                            "enter v2motor mclib branch (mclib_x=%s)"
+                            % (self.x_tmc_module is not None,))
+        if self.y_tmc_module is None:
+            self.y_tmc_module = self.printer.lookup_object(
+                'mclib stepper_y', None)
+            logging.warning("homing_precise_corexy: TMC not found on stepper_y, "
+                            "enter v2motor mclib branch (mclib_y=%s)"
+                            % (self.y_tmc_module is not None,))
 
     def check_xy_is_homing(self):
         toolhead = self.printer.lookup_object('toolhead')
@@ -94,7 +112,7 @@ class HomingPreciseCorexy:
 
     def phase_backoff_steps(self, corexy_rails):
         if self.x_tmc_module is None or self.y_tmc_module is None:
-            raise self.printer.command_error("stepper_x, stepper_y must use the specified tmc devices")
+            raise self.printer.command_error("stepper_x, stepper_y must use the specified tmc devices or mclib (v2motor)")
         # Getting an effective direction of travel
         x_away_from_endstop_dir = not corexy_rails[0].get_homing_info().positive_dir
         y_away_from_endstop_dir = not corexy_rails[1].get_homing_info().positive_dir
@@ -197,7 +215,7 @@ class HomingPreciseCorexy:
 
     def calc_abgrid_offset(self, a_phase_offset, b_phase_offset):
         if self.x_tmc_module is None or self.y_tmc_module is None:
-            raise self.printer.command_error("stepper_x, stepper_y must use the specified tmc devices")
+            raise self.printer.command_error("stepper_x, stepper_y must use the specified tmc devices or mclib (v2motor)")
 
         toolhead = self.printer.lookup_object('toolhead')
         corexy_rails = toolhead.get_kinematics().rails
@@ -571,7 +589,8 @@ class HomingPreciseCorexy:
             except Exception as e:
                 str_err = self.printer.extract_coded_message_field(str(e))
                 if ("Corexy precise homing computed coordinate anomaly" in str_err or
-                    "Corexy home is unstable" in str_err or "Corexy validation point is invalid" in str_err) and attempt < retry_attempts:
+                    "Corexy home is unstable" in str_err or "Corexy validation point is invalid" in str_err or
+                    "Homing trigger distance over tolerance" in str_err) and attempt < retry_attempts:
                     attempt += 1
                     self.gcode.respond_info("Validation failed, retrying... (attempt %d/%d)" % (attempt, retry_attempts))
                     continue

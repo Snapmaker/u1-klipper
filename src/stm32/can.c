@@ -15,6 +15,9 @@
 #include "generic/canserial.h" // CANBUS_ID_ADMIN
 #include "internal.h" // enable_pclock
 #include "sched.h" // DECL_INIT
+#if CONFIG_PHASE_COMP
+#include "board/phase_stepping/calibration_timer_ext.h" // timer_register_phase_cal_irq
+#endif
 
 #if CONFIG_STM32_CANBUS_PA11_PA12 || CONFIG_STM32_CANBUS_PA11_PA12_REMAP
  DECL_CONSTANT_STR("RESERVE_PINS_CAN", "PA11,PA12");
@@ -316,6 +319,11 @@ can_init(void)
         armcm_enable_irq(CAN_IRQHandler, CAN_RX1_IRQn, 0);
     if (CAN_RX0_IRQn != CAN_TX_IRQn)
         armcm_enable_irq(CAN_IRQHandler, CAN_TX_IRQn, 0);
+#if CONFIG_PHASE_COMP && CONFIG_MACH_AT32F403A
+    timer_register_phase_cal_irq(CAN_RX0_IRQn);
+    timer_register_phase_cal_irq(CAN_RX1_IRQn);
+    timer_register_phase_cal_irq(CAN_TX_IRQn);
+#endif
     SOC_CAN->IER = CAN_IER_FMPIE0;
 }
 DECL_INIT(can_init);

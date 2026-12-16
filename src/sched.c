@@ -14,6 +14,9 @@
 #include "command.h" // shutdown
 #include "sched.h" // sched_check_periodic
 #include "stepper.h" // stepper_event
+#if CONFIG_PHASE_COMP
+#include "board/phase_stepping/calibration_timer_ext.h" // timer_phase_trace_begin
+#endif
 
 static struct timer periodic_timer, sentinel_timer, deleted_timer;
 
@@ -156,6 +159,15 @@ sched_timer_dispatch(void)
         res = stepper_event(t);
         updated_waketime = t->waketime;
     } else {
+#if CONFIG_PHASE_COMP && CONFIG_MACH_AT32F403A
+        if (timer_phase_calibration_active()) {
+            uint8_t traced = timer_phase_trace_begin(
+                (uint32_t)(uintptr_t)t->func);
+            res = t->func(t);
+            if (traced)
+                timer_phase_trace_end();
+        } else
+#endif
         res = t->func(t);
         updated_waketime = t->waketime;
     }

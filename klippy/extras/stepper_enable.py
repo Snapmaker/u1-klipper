@@ -47,10 +47,14 @@ class EnableTracking:
         self.stepper = stepper
         self.enable = enable
         self.callbacks = []
+        self.disable_callback = None
         self.is_enabled = False
         self.stepper.add_active_callback(self.motor_enable)
     def register_state_callback(self, callback):
         self.callbacks.append(callback)
+    def register_disable_callback(self, callback):
+        # Prepare for native disable; return an updated print_time or None.
+        self.disable_callback = callback
     def motor_enable(self, print_time):
         if not self.is_enabled:
             for cb in self.callbacks:
@@ -59,12 +63,17 @@ class EnableTracking:
             self.is_enabled = True
     def motor_disable(self, print_time):
         if self.is_enabled:
+            if self.disable_callback is not None:
+                next_time = self.disable_callback(print_time)
+                if next_time is not None:
+                    print_time = max(print_time, next_time)
             # Enable stepper on future stepper movement
             for cb in self.callbacks:
                 cb(print_time, False)
             self.enable.set_disable(print_time)
             self.is_enabled = False
             self.stepper.add_active_callback(self.motor_enable)
+        return print_time
     def is_motor_enabled(self):
         return self.is_enabled
     def has_dedicated_enable(self):
@@ -93,7 +102,9 @@ class PrinterStepperEnable:
         toolhead.dwell(DISABLE_STALL_TIME)
         print_time = toolhead.get_last_move_time()
         for el in self.enable_lines.values():
-            el.motor_disable(print_time)
+            next_time = el.motor_disable(print_time)
+            if next_time is not None:
+                print_time = max(print_time, next_time)
         self.printer.send_event("stepper_enable:motor_off", print_time)
         toolhead.dwell(DISABLE_STALL_TIME)
     def motor_debug_enable(self, stepper, enable):

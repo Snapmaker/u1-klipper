@@ -16,6 +16,7 @@ dirs-$(CONFIG_MACH_STM32H7) += lib/stm32h7
 dirs-$(CONFIG_MACH_STM32L4) += lib/stm32l4
 dirs-$(CONFIG_MACH_AT32F415) += lib/at32f415 lib/at32f415/hal/src lib/stm32f1 lib/at32f415/usbd_class/cdc lib/at32f415/usb_drivers/src
 dirs-$(CONFIG_MACH_AT32F403A) += lib/at32f403a lib/at32f403a/hal/src lib/at32f403a/usbd_class/cdc lib/at32f403a/usbd_drivers/src
+dirs-$(CONFIG_PHASE_COMP) += src/stm32/phase_stepping
 
 MCU := $(shell echo $(CONFIG_MCU))
 MCU_UPPER := $(shell echo $(CONFIG_MCU) | tr a-z A-Z | tr X x)
@@ -61,6 +62,8 @@ src-$(CONFIG_MACH_AT32F403A) += ../lib/at32f403a/hal/src/at32f403a_407_gpio.c ..
 src-$(CONFIG_MACH_AT32F403A) += ../lib/at32f403a/hal/src/at32f403a_407_usart.c
 src-$(CONFIG_MACH_AT32F403A) += ../lib/at32f403a/hal/src/at32f403a_407_acc.c
 src-$(CONFIG_MACH_AT32F403A) += ../lib/at32f403a/system_at32f403a_407.c
+src-$(CONFIG_AT32_SERIAL_RX_DMA) += stm32/at32f403a_serial_dma.c \
+    ../lib/at32f403a/hal/src/at32f403a_407_dma.c
 src-$(CONFIG_MACH_AT32F4x) += stm32/inductance_coil.c stm32/power_loss_check.c
 src-$(CONFIG_MACH_STM32F103) += ../lib/stm32f1/system_stm32f1xx.c
 src-$(CONFIG_MACH_STM32F103) += stm32/adc.c
@@ -112,6 +115,8 @@ src-$(CONFIG_CANSERIAL) += $(canbus-src-y) generic/canbus.c stm32/chipid.c
 src-$(CONFIG_USBCANBUS) += $(usb-src-y) $(canbus-src-y)
 src-$(CONFIG_USBCANBUS) += stm32/chipid.c generic/usb_canbus.c
 src-$(CONFIG_HAVE_GPIO_HARD_PWM) += stm32/hard_pwm.c
+src-$(CONFIG_PHASE_COMP) += stm32/phase_stepping/calibration.c \
+    stm32/phase_stepping/calibration_timer_ext.c
 
 # Binary output file rules
 target-y += $(OUT)klipper.bin

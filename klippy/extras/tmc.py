@@ -256,6 +256,9 @@ class TMCCommandHelper:
         gcode.register_mux_command("SET_TMC_FIELD", "STEPPER", self.name,
                                    self.cmd_SET_TMC_FIELD,
                                    desc=self.cmd_SET_TMC_FIELD_help)
+        gcode.register_mux_command("SET_TMC_FIELDS", "STEPPER", self.name,
+                                   self.cmd_SET_TMC_FIELDS,
+                                   desc=self.cmd_SET_TMC_FIELDS_help)
         gcode.register_mux_command("INIT_TMC", "STEPPER", self.name,
                                    self.cmd_INIT_TMC,
                                    desc=self.cmd_INIT_TMC_help)
@@ -291,6 +294,34 @@ class TMCCommandHelper:
         reg_val = self.fields.set_field(field_name, value)
         print_time = self.printer.lookup_object('toolhead').get_last_move_time()
         self.mcu_tmc.set_register(reg_name, reg_val, print_time)
+    cmd_SET_TMC_FIELDS_help = "Set multiple register fields of a TMC driver"
+    def cmd_SET_TMC_FIELDS(self, gcmd):
+        registers = collections.OrderedDict()
+        for param in gcmd.get_command_parameters():
+            if param == 'STEPPER':
+                continue
+            field_name = param.lower()
+            reg_name = self.fields.lookup_register(field_name, None)
+            if reg_name is None:
+                raise gcmd.error("Unknown field name '%s'" % (field_name,))
+            mask = self.fields.all_fields[reg_name][field_name]
+            maxval = mask >> ffs(mask)
+            minval = 0
+            if field_name in self.fields.signed_fields:
+                minval = -(maxval//2 + 1)
+                maxval = maxval//2
+            value = gcmd.get_int(param, minval=minval, maxval=maxval)
+            registers.setdefault(reg_name, []).append((field_name, value))
+        if not registers:
+            raise gcmd.error("Specify at least one register field")
+        print_time = self.printer.lookup_object('toolhead').get_last_move_time()
+        for reg_name, values in registers.items():
+            reg_val = self.fields.registers.get(reg_name, 0)
+            for field_name, value in values:
+                mask = self.fields.all_fields[reg_name][field_name]
+                reg_val = (reg_val & ~mask) | ((value << ffs(mask)) & mask)
+            self.mcu_tmc.set_register(reg_name, reg_val, print_time)
+            self.fields.registers[reg_name] = reg_val
     cmd_SET_TMC_CURRENT_help = "Set the current of a TMC driver"
     def cmd_SET_TMC_CURRENT(self, gcmd):
         ch = self.current_helper
@@ -391,6 +422,9 @@ class TMCCommandHelper:
             cb = (lambda ev: self._do_disable(print_time))
         self.printer.get_reactor().register_callback(cb)
     def _handle_connect(self):
+        # Allow the current helper to do pre-init work (chip detection, etc)
+        if hasattr(self.current_helper, 'handle_connect'):
+            self.current_helper.handle_connect()
         # Check if using step on both edges optimization
         pulse_duration, step_both_edge = self.stepper.get_pulse_duration()
         if step_both_edge:

@@ -22,6 +22,7 @@ class MachineMainState(IntEnum):
     MANUAL_LOAD = 11            # manual load filament
     PARK_POINT_MANUAL_CALIBRATION = 12  # park point manual calibration
     HOMING_ORIGIN_CALIBRATION = 13
+    STEPPER_RESONANCE_CALIBRATE = 14 # stepper resonance factory calibration
 
     def __str__(self):
         return self.name
@@ -84,6 +85,8 @@ class ActionCode(IntEnum):
     EXTRUDER_PARK_VERIFY = 770
     # homing origin calibration
     HOMING_ORIGIN_CALIBRATING = 832
+    # stepper resonance calibration
+    STEPPER_RESONANCE_CALIBRATING = 896
 
     def __str__(self):
         return self.name
@@ -105,7 +108,8 @@ DEFAULT_TRANSITION_RULES = {
     MachineMainState.XYZ_OFFSET_CALIBRATE: [MachineMainState.IDLE],
     MachineMainState.FLOW_CALIBRATION: [MachineMainState.IDLE],
     MachineMainState.SHAPER_CALIBRATE: [MachineMainState.IDLE],
-    MachineMainState.UPGRADING: [MachineMainState.IDLE]
+    MachineMainState.UPGRADING: [MachineMainState.IDLE],
+    MachineMainState.STEPPER_RESONANCE_CALIBRATE: [MachineMainState.IDLE]
 }
 
 # Default exit rules for EXIT_TO_IDLE command
@@ -117,7 +121,8 @@ DEFAULT_EXIT_RULES = {
     MachineMainState.XYZ_OFFSET_CALIBRATE: {MachineMainState.XYZ_OFFSET_CALIBRATE},
     MachineMainState.FLOW_CALIBRATION: {MachineMainState.FLOW_CALIBRATION},
     MachineMainState.SHAPER_CALIBRATE: {MachineMainState.SHAPER_CALIBRATE},
-    MachineMainState.UPGRADING: {MachineMainState.UPGRADING}
+    MachineMainState.UPGRADING: {MachineMainState.UPGRADING},
+    MachineMainState.STEPPER_RESONANCE_CALIBRATE: {MachineMainState.STEPPER_RESONANCE_CALIBRATE}
 }
 
 class MachineStateManager:
@@ -161,6 +166,8 @@ class MachineStateManager:
 
         self.main_state = MachineMainState.IDLE
         self.action_code = ActionCode.IDLE
+        # Maintenance mode (non-zero = on, resets to 0 on klippy restart)
+        self.maintenance_mode = 0
         gcode = self.printer.lookup_object('gcode')
         gcode.register_command('SET_ACTION_CODE', self.cmd_SET_ACTION_CODE)
         gcode.register_command('SET_MAIN_STATE', self.cmd_SET_MAIN_STATE)
@@ -168,6 +175,8 @@ class MachineStateManager:
         gcode.register_command('GET_STATE_HISTORY', self.cmd_GET_STATE_HISTORY)
         gcode.register_command('EXIT_TO_IDLE', self.cmd_EXIT_TO_IDLE)
         gcode.register_command('SHOW_STATE_RULES', self.cmd_SHOW_STATE_RULES)
+        gcode.register_command('SET_MAINTENANCE_MODE', self.cmd_SET_MAINTENANCE_MODE)
+        gcode.register_command('GET_MAINTENANCE_MODE', self.cmd_GET_MAINTENANCE_MODE)
         self.printer.register_event_handler("klippy:shutdown", self._handle_shutdown)
 
     def _handle_shutdown(self):
@@ -308,6 +317,19 @@ class MachineStateManager:
                 f"(requested from state: {requested_from_state})")
         self.change_state(MachineMainState.IDLE)
 
+    def set_maintenance_mode(self, value):
+        self.maintenance_mode = int(value)
+        logging.info("maintenance_mode: set %d", self.maintenance_mode)
+
+    def is_maintenance_active(self):
+        return self.maintenance_mode != 0
+
+    def cmd_SET_MAINTENANCE_MODE(self, gcmd):
+        self.set_maintenance_mode(gcmd.get_int('VALUE'))
+
+    def cmd_GET_MAINTENANCE_MODE(self, gcmd):
+        gcmd.respond_info("Maintenance mode: %d" % (self.maintenance_mode,))
+
     # Register default hooks
     def default_pre_hook(self, old_state, new_state):
         gcode = self.printer.lookup_object('gcode')
@@ -322,7 +344,8 @@ class MachineStateManager:
     def get_status(self, eventtime=None):
         return {
             'main_state':  self.main_state,
-            'action_code': self.action_code
+            'action_code': self.action_code,
+            'maintenance_mode': self.maintenance_mode
         }
 
     def cmd_SET_ACTION_CODE(self, gcmd):

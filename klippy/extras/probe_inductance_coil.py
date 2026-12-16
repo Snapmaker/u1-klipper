@@ -3,7 +3,7 @@
 # Copyright (C) 2017-2024  Kevin O'Connor <kevin@koconnor.net>
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-import logging, copy, time, os
+import logging, copy, time, os, sys
 import pins, queuefile
 from . import manual_probe
 from . import inductance_coil
@@ -300,17 +300,35 @@ class ProbeCommandHelper:
     def cmd_INDUCTANCE_COIL_PROBE_QUERY(self, gcmd):
         self.probe.mcu_probe.sensor.cmd_INDUCTANCE_COIL_QUERY(gcmd)
     def cmd_PROBE_XYZ_OFFSET_CALIBRATE_ADVANCED(self, gcmd):
+        phase = self.printer.lookup_object('phase_stepping', None)
+        suspended = False
+        started = False
         try:
+            if phase is not None:
+                phase.suspend('xyz_probe')
+                suspended = True
             with self.lock:
                 self.xyz_offset_abort = False
                 self.xyz_offset_probe_status = 'probing'
+            started = True
             self.printer.send_event("inductance_coil:probe_start")
             base_position = self.cmd_PROBE_XYZ_OFFSET_CALIBRATE(gcmd)
         finally:
-            with self.lock:
-                self.xyz_offset_probe_status = 'idle'
-                self.xyz_offset_abort = False
-            self.printer.send_event("inductance_coil:probe_end")
+            try:
+                with self.lock:
+                    self.xyz_offset_probe_status = 'idle'
+                    self.xyz_offset_abort = False
+                if started:
+                    self.printer.send_event("inductance_coil:probe_end")
+            finally:
+                if suspended:
+                    pending_error = sys.exc_info()[0] is not None
+                    try:
+                        phase.resume('xyz_probe')
+                    except Exception:
+                        if not pending_error:
+                            raise
+                        logging.exception("xyz_probe: phase stepping restore failed")
 
     cmd_PROBE_XYZ_OFFSET_CALIBRATE_help = "Probe the x y z position of a specified place"
     def find_circle_center_least_squares(self, points):
@@ -535,8 +553,9 @@ class ProbeCommandHelper:
         except ExtruderOffsetCalAbort as e:
             gcmd.respond_info("ExtruderOffsetCal Abort Success")
         finally:
-            self._move([None, None, params['horizontal_move_z']], params['travel_speed'])
-            self._move([center[0], center[1], params['horizontal_move_z']], params['travel_speed'])
+            if toolhead.check_homed():
+                self._move([None, None, params['horizontal_move_z']], params['travel_speed'])
+                self._move([center[0], center[1], params['horizontal_move_z']], params['travel_speed'])
             if cur_accel is not None and cur_accel != toolhead.max_accel:
                 toolhead.set_accel(cur_accel)
 
@@ -1181,8 +1200,8 @@ class ProbePointsHelper:
 
 # Helper to obtain a single probe measurement
 def run_single_probe(probe, gcmd):
+    probe_session = probe.start_probe_session(gcmd)
     try:
-        probe_session = probe.start_probe_session(gcmd)
         probe_session.run_probe(gcmd)
         pos = probe_session.pull_probed_results()[0]
         return pos
@@ -1916,7 +1935,11 @@ class ExtruderOffsetCalibration:
                 self.printer.lookup_object('gcode').run_script_from_command("SAVE_CONFIG RESTART=0")
             self.printer.send_event("probe_inductance_coil: update_extruder_offset")
 
-            if self.factory_mode and not force_save and extruder_list[0].base_position is not None:
+            maintenance_on = (self.machine_state_manager is not None
+                              and self.machine_state_manager.is_maintenance_active())
+            if ((self.factory_mode or maintenance_on)
+                    and not force_save
+                    and extruder_list[0].base_position is not None):
                 axis = ""
                 is_offset_out_of_range = False
 

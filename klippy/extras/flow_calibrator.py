@@ -616,6 +616,9 @@ class FlowCalibrator(object):
 
         self._set_pressure_advance(extruder, self._current_k[extruder.get_name()])
 
+    def reset_calibrate_k(self, extruder_index):
+        self._reset_pressure_advance(extruder_index)
+
     def cmd_FLOW_RESET_K(self, gcmd):
         extruder_index = gcmd.get_int("EXTRUDER")
         self._reset_pressure_advance(extruder_index)
